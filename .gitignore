@@ -1,0 +1,6 @@
+build/
+*.json
+.env*
+.DS_Store
+*.app/
+Outputs/
