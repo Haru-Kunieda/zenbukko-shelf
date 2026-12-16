@@ -174,25 +174,30 @@ enum ReadingTab: String, CaseIterable {
     @Published var files:[URL] = []
     @Published var present:Set<Int> = []
     @Published var readable = ""
-    @Published var keepVideo = true { didSet {UserDefaults.standard.set(keepVideo,forKey:"keepVideo")} }
-    @Published var withOCR = true { didSet {UserDefaults.standard.set(withOCR,forKey:"withOCR")} }
-    @Published var withTranscript = true { didSet {UserDefaults.standard.set(withTranscript,forKey:"withTranscript")} }
-    @Published var withTests = true { didSet {UserDefaults.standard.set(withTests,forKey:"withTests")} }
-    let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/zenbukko/data/downloads",isDirectory:true)
+    @Published var keepVideo = true { didSet {defaults.set(keepVideo,forKey:"keepVideo")} }
+    @Published var withOCR = true { didSet {defaults.set(withOCR,forKey:"withOCR")} }
+    @Published var withTranscript = true { didSet {defaults.set(withTranscript,forKey:"withTranscript")} }
+    @Published var withTests = true { didSet {defaults.set(withTests,forKey:"withTests")} }
+    private let defaults: UserDefaults
+    let base: URL
+    static let catalogChanged = Notification.Name("ZenbukkoShelf.catalogChanged")
+    @Published var catalogError = false
+    @Published var renaming: Course?
+    @Published var removing: Course?
+    @Published var renameDraft = ""
+    @Published var renameFailed = false
     var started = false
     var worker: Process?
     var current:Course? { courses.first{ $0.id == activeID } }
     var selected:Chapter? { current?.chapters.first{$0.id == chapterID} }
     var ordinal:Int? { current?.chapters.firstIndex{$0.id == chapterID}.map{$0+1} }
 
-    init(){
-        if let d = UserDefaults.standard.data(forKey:"courses-shelf-v1"),
-           let result = try? JSONDecoder().decode([Course].self,from:d) { courses = result }
-        activeID = courses.first?.id
-        let d = UserDefaults.standard
-        if let data=d.data(forKey:"course-folders-v1"), let stored=try? JSONDecoder().decode(TermFolders.self,from:data){terms=stored}
+    init(defaults d: UserDefaults = .standard, base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/zenbukko/data/downloads", isDirectory:true)) {
+        self.defaults = d
+        self.base = base
+        loadCatalog()
         if let saved=d.string(forKey:"active-course-folder-v1"), saved == "none" || saved == "all" || terms.numbers.contains(saved) {folderView=saved}
-        if !visibleCourses.contains(where:{$0.id==activeID}) {activeID=nil}
+        activeID = visibleCourses.first?.id
         keepVideo = d.object(forKey:"keepVideo") as? Bool ?? true
         withOCR = d.object(forKey:"withOCR") as? Bool ?? true
         withTranscript = d.object(forKey:"withTranscript") as? Bool ?? true
@@ -202,11 +207,84 @@ enum ReadingTab: String, CaseIterable {
     var folderTitle:String {folderView == "all" ? "すべての科目" : folderView == "none" ? "未分類" : TermFolders.title(folderView)}
     func setFolder(_ key:String){
         folderView=key
-        UserDefaults.standard.set(key,forKey:"active-course-folder-v1")
+        defaults.set(key,forKey:"active-course-folder-v1")
         activeID=nil; chapterID=nil; refreshFiles()
     }
+    private func loadCatalog() {
+        if let data = defaults.data(forKey:"courses-shelf-v1"),
+           let saved = try? JSONDecoder().decode([Course].self, from:data) { courses = saved }
+        if let data = defaults.data(forKey:"course-folders-v1"),
+           let stored = try? JSONDecoder().decode(TermFolders.self, from:data) { terms = stored }
+    }
+    // Every window owns its selection, but edits must not resurrect a removed course in another window.
+    func reloadCatalog() {
+        let index = visibleCourses.firstIndex { $0.id == activeID }
+        loadCatalog()
+        if let index, !visibleCourses.contains(where: { $0.id == activeID }) {
+            selectAfterRemoval(at:index)
+        } else if chapterID != nil && selected == nil {
+            chapterID = nil
+            refreshFiles()
+        }
+    }
+    private func persistCatalog(_ next: [Course], folders: TermFolders) -> Bool {
+        guard let data = try? JSONEncoder().encode(next),
+              let folderData = try? JSONEncoder().encode(folders) else { return false }
+        defaults.set(data, forKey:"courses-shelf-v1")
+        defaults.set(folderData, forKey:"course-folders-v1")
+        courses = next
+        terms = folders
+        NotificationCenter.default.post(name:Self.catalogChanged, object:self)
+        return true
+    }
     func saveTerms(){
-        if let data=try? JSONEncoder().encode(terms) {UserDefaults.standard.set(data,forKey:"course-folders-v1")}
+        if let data = try? JSONEncoder().encode(terms) {
+            defaults.set(data,forKey:"course-folders-v1")
+            NotificationCenter.default.post(name:Self.catalogChanged, object:self)
+        }
+    }
+    func nameProblem(_ name: String, for id: Int) -> String? {
+        let title = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let course = courses.first(where: { $0.id == id }) else { return "この科目はもう本棚にありません。" }
+        guard !title.isEmpty else { return "科目名を入力してください。" }
+        guard title.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil else { return "科目名は1行で入力してください。" }
+        if title != course.title && courses.contains(where: {
+            $0.id != id && terms.membership[$0.id] == terms.membership[id] &&
+            $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame
+        }) { return "このフォルダに同じ名前の科目があります。" }
+        return nil
+    }
+    func renameCourse(_ id: Int, to name: String) -> Bool {
+        guard nameProblem(name, for:id) == nil,
+              let i = courses.firstIndex(where: { $0.id == id }) else { return false }
+        var next = courses
+        next[i].title = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        return persistCatalog(next, folders:terms)
+    }
+    // Index only. Download paths, pending jobs and ZEN Study are deliberately untouched.
+    func removeCourse(_ id: Int) {
+        guard courses.contains(where: { $0.id == id }) else { return }
+        let index = visibleCourses.firstIndex { $0.id == id } ?? 0
+        var folders = terms
+        folders.assign(id, nil)
+        guard persistCatalog(courses.filter { $0.id != id }, folders:folders) else {
+            catalogError = true
+            return
+        }
+        if activeID == id { selectAfterRemoval(at:index) }
+    }
+    private func selectAfterRemoval(at index: Int) {
+        let remaining = visibleCourses
+        activeID = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)].id
+        chapterID = nil
+        hovered = nil
+        tab = .transcript
+        marked.removeAll()
+        message = ""
+        progress = ""
+        archiveNotice = ""
+        archiveSheet = false
+        refreshFiles()
     }
     func createFolder(){
         guard let y=Int(termYear.trimmingCharacters(in:.whitespaces)),let key=terms.create(y,termQuarter) else{return}
@@ -246,6 +324,18 @@ enum ReadingTab: String, CaseIterable {
             try? await Task.sleep(for:.seconds(3))
         }
     }
+    func storeCourse(_ incoming: Course, name: String, term: String?) -> Bool {
+        var course = incoming
+        var next = courses, folders = terms
+        let index = next.firstIndex { $0.id == course.id }
+        let label = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !label.isEmpty { course.title = label }
+        else if let index { course.title = next[index].title }
+        else if course.title == "オンデマンド" || course.title.isEmpty { course.title = "科目 \(course.id)" }
+        if let index { next[index] = course } else { next.append(course) }
+        if let term, index == nil || term != "none" { folders.assign(course.id, term == "none" ? nil : term) }
+        return persistCatalog(next, folders:folders)
+    }
     func addFromForm() async {
         guard !loading else {return}
         guard let ref = CourseRef.parse(urlInput) else {message = "ZEN Studyの科目ページ、または授業ページのURLを貼ってください。"; return}
@@ -256,17 +346,9 @@ enum ReadingTab: String, CaseIterable {
         loading = true; message = ""; defer { loading = false }
         guard await ensureService() else {message = "Zenbukkoに接続できません。"; return}
         do {
-            var course = try await LocalAPI.get("/api/courses/\(ref.id)",as:Course.self)
+            let course = try await LocalAPI.get("/api/courses/\(ref.id)",as:Course.self)
             guard course.id == ref.id, !course.chapters.isEmpty else {message = "授業回が見つかりませんでした。"; return}
-            let label = name.trimmingCharacters(in:.whitespacesAndNewlines)
-            if !label.isEmpty { course.title = label }
-            else if let previous = courses.first(where:{$0.id == ref.id}) {course.title = previous.title}
-            else if course.title == "オンデマンド" || course.title.isEmpty {course.title = "科目 \(course.id)"}
-            let hadCourse=courses.contains(where:{$0.id==course.id})
-            if let i = courses.firstIndex(where:{$0.id == course.id}) {courses[i] = course}
-            else { courses.append(course) }
-            UserDefaults.standard.set(try JSONEncoder().encode(courses),forKey:"courses-shelf-v1")
-            if let term,(!hadCourse || term != "none") {terms.assign(course.id,term == "none" ? nil : term);saveTerms()}
+            guard storeCourse(course, name:name, term:term) else { message = "科目を保存できませんでした。"; return }
             if !terms.includes(course.id,in:folderView) {setFolder(terms.membership[course.id] ?? "none")}
             activeID = course.id
             chapterID = course.chapters.first(where:{$0.id == ref.chapterId})?.id ?? (selectFirst ? course.chapters.first?.id : nil)
@@ -313,7 +395,7 @@ enum ReadingTab: String, CaseIterable {
     func readSelected() {
         let ending = tab == .transcript ? "_transcription.md" : "_ocr.md"
         let expected = selected.map {"chapter-\($0.id)\(ending)"}
-        guard tab != .files, let f=files.first(where:{$0.lastPathComponent == expected && $0.deletingLastPathComponent().path == folder(ordinal ?? 0)?.path}),
+        guard tab != .files, let f=files.first(where:{$0.lastPathComponent == expected && $0.deletingLastPathComponent().resolvingSymlinksInPath().path == folder(ordinal ?? 0)?.path}),
               ((try? f.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 4_000_000) < 2_000_000,
               let s = try? String(contentsOf:f,encoding:.utf8) else { if !readable.isEmpty {readable = ""}; return }
         let next = Self.pretty(s,transcript:tab == .transcript)
@@ -420,7 +502,7 @@ struct Main: View {
     @Environment(\.accessibilityReduceMotion) var reduced
     @Namespace var coverMotion
     var rhythm:Animation? { reduced ? nil : .spring(response:0.43,dampingFraction:0.89) }
-    var body:some View {
+    var layout: some View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:14) {
                 Text("〈 〉").font(.system(size:23,weight:.semibold,design:.serif)).padding(.bottom,12)
@@ -443,7 +525,7 @@ struct Main: View {
                             Button {withAnimation(rhythm){shelf.choose(c.id)}} label:{courseRow(c)}
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(shelf.activeID == c.id ? .isSelected : [])
-                                .contextMenu { moveActions(c) }
+                                .contextMenu { courseActions(c) }
                         }
                         Button {shelf.openAdd()} label:{Label("科目を追加",systemImage:"plus").font(.system(size:13,weight:.medium))}
                             .buttonStyle(.plain).padding(.top,7).padding(.leading,7)
@@ -461,6 +543,24 @@ struct Main: View {
         }
         .background(paper).foregroundStyle(ink).preferredColorScheme(.light)
         .task {await shelf.bootstrap()}
+    }
+    var body: some View {
+        layout
+        .onReceive(NotificationCenter.default.publisher(for:Shelf.catalogChanged)) { note in
+            if let source = note.object as? Shelf, source !== shelf { shelf.reloadCatalog() }
+        }
+        .sheet(item:$shelf.renaming) { course in RenameCourseSheet(shelf:shelf, course:course) }
+        .alert("本棚から科目を削除しますか？",
+               isPresented:Binding(get:{shelf.removing != nil}, set:{if !$0 {shelf.removing = nil}}),
+               presenting:shelf.removing) { course in
+            Button("キャンセル", role:.cancel) {}
+            Button("本棚から削除", role:.destructive) {
+                withAnimation(rhythm) { shelf.removeCourse(course.id) }
+            }
+        } message: { course in
+            Text("「\(course.title)」を一覧から取り除きます。保存済みの教材とZEN Studyの履修には影響しません。同じURLで再登録できます。")
+        }
+        .alert("変更を保存できませんでした。", isPresented:$shelf.catalogError) { Button("OK") {} }
         .sheet(isPresented:$shelf.adding){addSheet}
         .sheet(isPresented:$shelf.termSheet){termPanel}
         .sheet(isPresented:$shelf.settings){settingsSheet}
@@ -483,10 +583,28 @@ struct Main: View {
     func courseRow(_ c:Course)->some View {
         HStack(spacing:7) {
             Image(systemName:"book.closed").font(.system(size:12))
-            Text(c.title).lineLimit(1)
+            Text(c.title).lineLimit(1).help(c.title)
             Spacer(minLength:0)
         }.font(.system(size:13,weight:.medium)).padding(7)
             .background(shelf.activeID == c.id ? ink.opacity(0.085) : .clear,in:RoundedRectangle(cornerRadius:7))
+    }
+    @ViewBuilder func courseActions(_ c:Course) -> some View {
+        Button {
+            shelf.renameDraft = c.title
+            shelf.renameFailed = false
+            shelf.renaming = c
+        } label: { Label("科目名を変更…", systemImage:"pencil") }
+        Menu { moveActions(c) } label: { Label("フォルダに移動", systemImage:"folder") }
+        Divider()
+        Button(role:.destructive) { shelf.removing = c } label: { Label("本棚から削除…", systemImage:"trash") }
+            .disabled(shelf.loading || shelf.saving)
+    }
+    func courseMenu(_ c:Course) -> some View {
+        Menu { courseActions(c) } label: {
+            Image(systemName:"ellipsis.circle").font(.system(size:16)).frame(width:24,height:24)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel("「\(c.title)」の操作").help("科目名を変更・フォルダに移動・本棚から削除")
     }
     @ViewBuilder func moveActions(_ c:Course)->some View {
         ForEach(shelf.terms.numbers,id:\.self){term in
@@ -524,12 +642,11 @@ struct Main: View {
                 if let c=shelf.current {
                     HStack {
                         VStack(alignment:.leading,spacing:4){
-                            Text(c.title).font(.system(size:24,weight:.semibold))
+                            Text(c.title).font(.system(size:24,weight:.semibold)).lineLimit(2).help(c.title)
                             Text(shelf.terms.membership[c.id].map(TermFolders.title) ?? "未分類").font(.caption).foregroundStyle(muted)
                         }
                         Spacer()
-                        Menu {moveActions(c)} label:{Label("フォルダに移動",systemImage:"folder")}
-                            .fixedSize()
+                        courseMenu(c)
                         Text("\(c.chapters.filter{$0.display(1) != "付録"}.count) 回  /  保存済み \(shelf.present.count)").font(.caption.monospacedDigit()).foregroundStyle(muted)
                         Button {shelf.beginArchive([],multiple:true)} label:{Label("まとめて保存",systemImage:"tray.and.arrow.down")}.disabled(c.chapters.isEmpty)
                     }
@@ -541,13 +658,13 @@ struct Main: View {
                         Text(shelf.folderTitle).font(.system(size:24,weight:.semibold))
                         if shelf.visibleCourses.isEmpty {
                             Text("このフォルダにはまだ科目がありません。").foregroundStyle(muted)
-                            Text("科目を追加するか、科目の画面から「フォルダに移動」を選べます。").font(.caption).foregroundStyle(muted)
+                            Text("科目を追加するか、科目の「…」から「フォルダに移動」を選べます。").font(.caption).foregroundStyle(muted)
                         } else {
                             ForEach(shelf.visibleCourses){ c in
                                 Button {withAnimation(rhythm){shelf.choose(c.id)}} label:{
                                     HStack{Image(systemName:"book.closed"); Text(c.title).font(.headline);Spacer();Image(systemName:"chevron.right")}
                                         .padding(13).background(.white.opacity(0.42),in:RoundedRectangle(cornerRadius:8))
-                                }.buttonStyle(.plain).contextMenu {moveActions(c)}
+                                }.buttonStyle(.plain).contextMenu { courseActions(c) }
                             }
                         }
                         if !shelf.message.isEmpty {Text(shelf.message).foregroundStyle(muted)}
@@ -618,9 +735,10 @@ struct Main: View {
             }
             Divider()
             HStack(spacing:8){
-                Text(shelf.current?.title ?? "")
+                Text(shelf.current?.title ?? "").lineLimit(1).help(shelf.current?.title ?? "")
                 Text("/")
-                Text(c.display(shelf.ordinal ?? 1)).matchedGeometryEffect(id:"label-\(c.id)",in:coverMotion)
+                Text(c.display(shelf.ordinal ?? 1)).fixedSize().matchedGeometryEffect(id:"label-\(c.id)",in:coverMotion)
+                if let course = shelf.current { courseMenu(course) }
             }.font(.system(size:13,weight:.semibold)).foregroundStyle(muted)
             Text(c.heading).font(.system(size:40,weight:.regular,design:.serif)).fixedSize(horizontal:false,vertical:true)
             HStack(spacing:9){
@@ -784,6 +902,32 @@ struct Main: View {
         }.padding(24).frame(width:385)
     }
 }
+struct RenameCourseSheet: View {
+    @ObservedObject var shelf: Shelf
+    let course: Course
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    var body: some View {
+        let problem = shelf.nameProblem(shelf.renameDraft, for:course.id)
+        VStack(alignment:.leading, spacing:13) {
+            Text("科目名を変更").font(.title2.weight(.semibold))
+            TextField("科目名", text:$shelf.renameDraft).textFieldStyle(.roundedBorder).focused($focused)
+            if let problem { Text(problem).foregroundStyle(.red).font(.caption) }
+            else if shelf.renameFailed { Text("変更を保存できませんでした。").foregroundStyle(.red).font(.caption) }
+            else { Text("本棚の表示名だけを変更します。").font(.caption).foregroundStyle(muted) }
+            HStack {
+                Spacer()
+                Button("キャンセル") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("変更") {
+                    if shelf.renameCourse(course.id, to:shelf.renameDraft) { dismiss() }
+                    else { shelf.renameFailed = true }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(problem != nil || shelf.renameDraft.trimmingCharacters(in:.whitespacesAndNewlines) == course.title)
+            }
+        }.padding(24).frame(width:420).onAppear { focused = true }
+    }
+}
 struct ShelfPress:ButtonStyle {
     let reduced:Bool
     func makeBody(configuration:Configuration)->some View {
@@ -796,6 +940,74 @@ struct ShelfApp: App {
         WindowGroup("Zenbukko Shelf"){Main()}
             .defaultSize(width:1030,height:736)
     }
+}
+
+@MainActor func testCourseEditing() throws {
+    // Use a private, disposable suite and synthetic files, never the user's library.
+    let suite = "ShelfTests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName:suite)!
+    let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(suite, isDirectory:true)
+    try FileManager.default.createDirectory(at:base, withIntermediateDirectories:false)
+    defer {
+        defaults.removePersistentDomain(forName:suite)
+        try? FileManager.default.removeItem(at:base)
+    }
+    let chapter = Chapter(id:1, title:"01. はじめに", order:nil)
+    let a = Course(courseId:10, title:"テストA", chapters:[chapter])
+    let b = Course(courseId:20, title:"テストB", chapters:[chapter])
+    let c = Course(courseId:30, title:"テストC", chapters:[chapter])
+    let shelf = Shelf(defaults:defaults, base:base)
+    precondition(shelf.storeCourse(a, name:"", term:"2026-4"))
+    precondition(shelf.storeCourse(b, name:"", term:"2026-4"))
+    precondition(shelf.storeCourse(c, name:"", term:"none"))
+    shelf.setFolder("2026-4")
+    shelf.choose(a.id)
+    let folder = shelf.folder(1)!
+    try FileManager.default.createDirectory(at:folder, withIntermediateDirectories:true)
+    let file = folder.appendingPathComponent("chapter-1_transcription.md")
+    try Data("テスト本文".utf8).write(to:file)
+    shelf.chooseChapter(chapter.id)
+    precondition(shelf.readable == "テスト本文")
+    precondition(!shelf.renameCourse(a.id, to:" 　\n"))
+    precondition(!shelf.renameCourse(a.id, to:"A\nB"))
+    precondition(!shelf.renameCourse(a.id, to:" テストB "))
+    precondition(!shelf.renameCourse(99, to:"存在しない科目"))
+    precondition(shelf.current?.title == a.title)
+    precondition(shelf.renameCourse(a.id, to:" 変更後の科目名　"))
+    precondition(shelf.current?.title == "変更後の科目名" && shelf.selected == chapter)
+    precondition(shelf.folder(1) == folder && shelf.terms.membership[a.id] == "2026-4")
+    precondition(shelf.storeCourse(a, name:"", term:"none"))
+    precondition(shelf.courses.count == 3 && shelf.current?.title == "変更後の科目名")
+    let other = Shelf(defaults:defaults, base:base)
+    precondition(other.current?.id == a.id && other.current?.title == "変更後の科目名")
+    other.chooseChapter(chapter.id)
+    shelf.removeCourse(a.id)
+    other.reloadCatalog()
+    for window in [shelf, other] {
+        precondition(window.activeID == b.id && window.chapterID == nil)
+        precondition(window.files.isEmpty && window.present.isEmpty && window.readable.isEmpty)
+        precondition(window.terms.membership[a.id] == nil && window.terms.membership[b.id] == "2026-4")
+    }
+    let reloaded = Shelf(defaults:defaults, base:base)
+    precondition(reloaded.visibleCourses.map(\.id) == [b.id] && reloaded.courses.count == 2)
+    precondition(reloaded.activeID == b.id && reloaded.terms.membership[a.id] == nil)
+    reloaded.removeCourse(b.id)
+    reloaded.removeCourse(b.id)
+    precondition(reloaded.activeID == nil && reloaded.visibleCourses.isEmpty)
+    precondition(reloaded.courses.map(\.id) == [c.id])
+    reloaded.setFolder("all")
+    precondition(reloaded.storeCourse(a, name:"", term:"none"))
+    reloaded.choose(a.id)
+    reloaded.chooseChapter(chapter.id)
+    reloaded.removeCourse(c.id)
+    precondition(reloaded.current?.id == a.id && reloaded.selected == chapter)
+    precondition(reloaded.folder(1) == folder && reloaded.readable == "テスト本文")
+    reloaded.removeCourse(a.id)
+    let empty = Shelf(defaults:defaults, base:base)
+    precondition(empty.courses.isEmpty && empty.activeID == nil && empty.terms.membership.isEmpty)
+    let actual = try Data(contentsOf:file)
+    precondition(actual == Data("テスト本文".utf8))
+    print("course rename, deletion, selection, persistence, archive preservation and re-add: OK")
 }
 if CommandLine.arguments.contains("--self-test") {
     let one = Chapter(id:1,title:"01. はじめに",order:nil)
@@ -820,4 +1032,5 @@ if CommandLine.arguments.contains("--self-test") {
     termTest.assign(123,nil)
     precondition(termTest.includes(123,in:"none"))
     print("labels, progress and ETA, term creation, moving and persistence: OK")
+    try! MainActor.assumeIsolated { try testCourseEditing() }
 } else { ShelfApp.main() }
