@@ -6,10 +6,12 @@ ZEN大学の授業を、学期・科目・授業回ごとに整理して復習�
 
 | OS | 提供状況 |
 | --- | --- |
-| Windows 10 / 11 (x64) | **[Windows版 v0.2.2 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.2.zip)**（ベータ） |
+| Windows 10 / 11 (x64) | **[Windows版 v0.2.3 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.3.zip)**（ベータ） |
 | macOS 14以降 / Apple Silicon | [Mac版のビルドと設定](#macos版の設定) |
 
-![Windows版の本棚（架空の科目による画面例）](docs/windows-shelf.png)
+![Windows版の教科一覧（架空の科目）](docs/windows-shelf.png)
+
+![Windows版の2色パステル本棚（架空の科目）](docs/windows-bookshelf.png)
 
 ## Windows版：はじめて使う方へ
 
@@ -29,7 +31,7 @@ ZEN大学の授業を、学期・科目・授業回ごとに整理して復習�
 3. 展開先に、例えば自分のドキュメント内の Zenbukko Shelf フォルダを選びます。書き込み権限のある場所を使い、ZIPを開いたまま実行しないようにしてください。
 
 ダウンロードしたZIPのSHA-256：
-`305DD0B484A6DF70986E6C98A2BE9898A96C135C01EB14798A10C6AD1711CB5C`
+`0949E08B248889022A225AFD7175FFE262201BB5063D03CE5F6D722F35AC8F87`
 
 ### 3. 初回セットアップ
 
@@ -52,7 +54,7 @@ ZEN大学の授業を、学期・科目・授業回ごとに整理して復習�
 - 「科目を追加」で、ZEN Studyの科目詳細ページのURL（例：`https://www.nnn.ed.nico/courses/123456789`）を貼ります。
 - 表示名、学期、教科の色を設定して「科目を取得」を押します。
 - 「履修科目から選ぶ」も利用できます。一覧が取得できない場合、科目URLから追加してください。
-- フォルダから教科を選ぶと授業回が並びます。「科目を編集」で名前・学期・色を変更できます。12色のパレットと任意の色を用意しました。
+- フォルダから教科を選ぶと授業回が並びます。「科目を編集」で名前・学期・色を変更できます。12色のパレットと任意の色を用意しました。指定色から調和する2色の淡いパステルを自動生成し、授業回の本棚に交互に反映します。
 
 ### 6. 許可された教材を復習する
 
