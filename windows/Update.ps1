@@ -10,6 +10,11 @@ $target=''
 $lockName='Local\ZenbukkoShelfUpdate-'+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Root.ToLowerInvariant())).Replace('/','_').Replace('+','-').TrimEnd('=')
 $mutex=[Threading.Mutex]::new($false,$lockName)
 $owns=$false
+function Get-FileHash([string]$Algorithm,[string]$LiteralPath){
+ if($Algorithm -ne 'SHA256'){throw 'Unexpected hash algorithm'}
+ $stream=[IO.File]::OpenRead($LiteralPath);$sha=[Security.Cryptography.SHA256]::Create()
+ try{return @{Hash=([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','')}}finally{$stream.Dispose();$sha.Dispose()}
+}
 function State($phase,$message){
  $obj=@{phase=$phase;message=$message;target=$target;updated=(Get-Date).ToUniversalTime().ToString('o')}
  $tmp="$statusFile.$PID.tmp";[IO.File]::WriteAllText($tmp,($obj|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false));Move-Item -LiteralPath $tmp -Destination $statusFile -Force
@@ -59,7 +64,7 @@ try{
  $z=[IO.Compression.ZipFile]::OpenRead($zip)
  try{$expected=@($files)+@('backend-source.zip');$actual=@($z.Entries|Where-Object {$_.Name}|ForEach-Object {$_.FullName.Replace('/','\')});if($actual.Count -ne $expected.Count -or @($actual|Where-Object {$_ -notin $expected}).Count -ne 0 -or @($actual|Select-Object -Unique).Count -ne $actual.Count){throw 'Unexpected release files.'}}finally{$z.Dispose()}
  $stage=Join-Path $cache ('stage-'+[Guid]::NewGuid().ToString('N'))
- Expand-Archive -LiteralPath $zip -DestinationPath $stage
+ [IO.Compression.ZipFile]::ExtractToDirectory($zip,$stage)
  if((Get-Content -Raw -LiteralPath (Join-Path $stage 'version.json')|ConvertFrom-Json).version -ne $target){throw 'Version mismatch.'}
  if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage 'backend-source.zip')).Hash -ne $manifest.backendSha256){throw 'Backend checksum mismatch.'}
  $until=(Get-Date).AddSeconds($WaitSeconds)
