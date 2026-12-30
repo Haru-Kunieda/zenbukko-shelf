@@ -1,7 +1,7 @@
 'use strict';
 const http=require('node:http'), fs=require('node:fs'), fsp=require('node:fs/promises'), path=require('node:path'), {spawn}=require('node:child_process');
 const auth=require('./auth.cjs');
-const ROOT=__dirname, BACK=path.join(ROOT,'backend'), DATA=path.join(ROOT,'data'), OUT=path.join(DATA,'downloads'), UI=path.join(ROOT,'ui'), PORT=18787, API=18788, HOST='127.0.0.1', ORIGIN='http://'+HOST+':'+PORT;
+const ROOT=__dirname, BACK=path.join(ROOT,'backend'), DATA=path.join(ROOT,'data'), OUT=path.join(DATA,'downloads'), UI=path.join(ROOT,process.env.SHELF_CLIENT_ONLY==='1'?'ui-next':'ui'), PORT=process.env.SHELF_CLIENT_ONLY==='1'?18789:18787, API=18788, HOST='127.0.0.1', ORIGIN='http://'+HOST+':'+PORT;
 const MODEL='large-v3-turbo-q5_0', OCR=path.join(ROOT,'tools','ocr-venv','Scripts','ndlocr-lite.exe'), MODELFILE=path.join(BACK,'data','models','whisper','ggml-'+MODEL+'.bin');
 const poppler=find(path.join(ROOT,'tools','poppler'),'pdftoppm.exe'), whisper=path.join(BACK,'whisper.cpp','build-cpu','bin','whisper-cli.exe');
 function find(dir,name){try{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name); if(e.isFile()&&e.name.toLowerCase()===name.toLowerCase())return p;if(e.isDirectory()){const hit=find(p,name);if(hit)return hit}}}catch{}return ''}
@@ -9,7 +9,7 @@ const env={...process.env,ZENBUKKO_SESSION_PATH:path.join(DATA,'session.json'),O
 const allowedPath=p=>/^\/api\/(?:courses(?:\/\d+)?|jobs(?:\/[a-zA-Z0-9_-]+)?)$/.test(p);
 const ready=()=>({session:fs.existsSync(env.ZENBUKKO_SESSION_PATH),ocr:fs.existsSync(OCR)&&!!poppler,transcribe:fs.existsSync(MODELFILE)&&fs.existsSync(whisper),backend:env.ZENBUKKO_WHISPER_BACKEND});
 function json(res,code,obj){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj))}
-async function body(req){let s='';for await(const c of req){s+=c;if(s.length>100000)throw Error('Request too large')}return JSON.parse(s||'{}')}
+async function body(req,limit=100000){let s='';for await(const c of req){s+=c;if(s.length>limit)throw Error('Request too large')}return JSON.parse(s||'{}')}
 function int(x){if(!/^\d+$/.test(String(x))||!Number.isSafeInteger(Number(x))||Number(x)<1)throw Error('Invalid number');return Number(x)}
 function inside(base,p){let rel=path.relative(base,p);return rel!==''&&!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel)}
 async function chapterDir(id,ordinal){const p=path.join(OUT,'course-'+int(id),String(int(ordinal)).padStart(2,'0'));try{const root=await fsp.realpath(OUT), actual=await fsp.realpath(p);if(!inside(root,actual)||path.resolve(p)!==actual)throw Error('Invalid directory');if(!(await fsp.stat(actual)).isDirectory())return null;return actual}catch(e){if(e.code==='ENOENT')return null;throw e}}
@@ -32,8 +32,15 @@ async function makeStudyZip(dir,id,title){if(!dir)throw Error('保存済みの�
 
 async function saveStudyZip(zip,dir,title){await fsp.mkdir(dir,{recursive:true});const base=String(title||'Zenbukko Study').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/[. ]+$/,'').slice(0,100)||'Zenbukko Study';for(let i=0;i<1000;i++){const filename=base+(i?' ('+(i+1)+')':'')+'.zip',target=path.join(dir,filename);let fh;try{fh=await fsp.open(target,'wx')}catch(e){if(e.code==='EEXIST')continue;throw e}try{await fh.writeFile(zip);await fh.close();return filename}catch(e){await fh.close().catch(()=>{});await fsp.unlink(target).catch(()=>{});throw e}}throw Error('同名ファイルが多すぎます')}
 function downloadsDirectory(){return path.join(require('node:os').homedir(),'Downloads')}
+
+const shelfFile=path.join(DATA,'bookshelf.json'),shelfDefaults={transcribe:true,materials:true,ocr:true,video:false,tests:false};
+function cleanCatalog(v){if(!v||!Array.isArray(v.courses)||v.courses.length>400||!Array.isArray(v.terms)||v.terms.length>500)throw Error('本棚データの形式を確認してください');const seen=new Set(),courses=v.courses.map(c=>{const id=int(c.courseId);if(seen.has(id)||typeof c.title!=='string'||!c.title.trim()||c.title.length>500||!Array.isArray(c.chapters)||c.chapters.length>200)throw Error('科目情報が無効です');seen.add(id);const chapters=c.chapters.map(x=>({id:int(x.id),title:String(x.title||'授業').slice(0,1000)}));return {courseId:id,title:c.title,chapters,term:/^\d{4}-[1-4]$/.test(c.term||'')?c.term:null,color:/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:undefined}});const terms=[...new Set(v.terms.filter(t=>typeof t==='string'&&/^\d{4}-[1-4]$/.test(t)))];for(const c of courses)if(c.term&&!terms.includes(c.term))terms.push(c.term);const preferences={...shelfDefaults};for(const k of Object.keys(preferences))if(typeof v.preferences?.[k]==='boolean')preferences[k]=v.preferences[k];return {courses,terms,preferences}}
+async function readShelf(){try{const parsed=JSON.parse(await fsp.readFile(shelfFile,'utf8'));if(!Number.isSafeInteger(parsed.revision)||parsed.revision<1)throw Error('本棚の読み込みに失敗しました');return {exists:true,revision:parsed.revision,state:cleanCatalog(parsed.state)}}catch(e){if(e.code==='ENOENT')return {exists:false,revision:0,state:null};throw e}}
+let shelfQueue=Promise.resolve();
+async function writeShelf(request){const task=shelfQueue.then(async()=>{const before=await readShelf();if(request.revision!==before.revision)return {conflict:true,...before};const state=cleanCatalog(request.state);const next={revision:before.revision+1,state};await fsp.mkdir(DATA,{recursive:true});const temp=shelfFile+'.'+require('node:crypto').randomUUID()+'.tmp';try{await fsp.writeFile(temp,JSON.stringify(next,null,2),'utf8');if(before.exists)await fsp.copyFile(shelfFile,shelfFile+'.bak');await fsp.rename(temp,shelfFile)}finally{await fsp.unlink(temp).catch(()=>{})}return {exists:true,...next}});shelfQueue=task.catch(()=>{});return task}
+
 let core, web, shuttingDown=false;
-const version=()=>{try{return JSON.parse(fs.readFileSync(path.join(ROOT,'version.json'),'utf8')).version}catch{return '0.2.0'}}
+const version=()=>{try{return JSON.parse(fs.readFileSync(path.join(ROOT,process.env.SHELF_CLIENT_ONLY==='1'?'version-next.json':'version.json'),'utf8')).version}catch{return '0.2.0'}}
 function startCore(){core=spawn(process.execPath,[path.join(BACK,'dist','index.js'),'api','--host',HOST,'--port',String(API)],{cwd:BACK,env,windowsHide:true,stdio:'ignore'});core.on('error',()=>{});core.on('exit',()=>{core=null})}
 function openBrowser(url){const cf=[path.join(process.env.ProgramFiles||'C:\\Program Files','Google','Chrome','Application','chrome.exe'),path.join(process.env['ProgramFiles(x86)']||'C:\\Program Files (x86)','Microsoft','Edge','Application','msedge.exe')].find(p=>fs.existsSync(p));if(!cf)throw Error('ChromeまたはEdgeが必要です');const p=spawn(cf,['--app='+url,'--user-data-dir='+path.join(DATA,'browser-profile'),'--no-first-run'],{detached:true,windowsHide:false,stdio:'ignore'});p.unref()}
 function launchLogin(){const file=path.join(ROOT,'Login.cmd');const p=spawn('wscript.exe',[path.join(ROOT,'Login.vbs')],{detached:true,stdio:'ignore',windowsHide:true});p.unref()}
@@ -48,6 +55,8 @@ async function handler(req,res){try{
  if(shuttingDown&&req.method==='POST')return json(res,409,{error:'更新中です'});
  if(u.pathname==='/shelf/update'&&req.method==='POST'){const script=path.join(ROOT,'Update.cmd');if(!fs.existsSync(script))throw Error('Update.cmd is missing');const p=spawn('powershell.exe',['-NoLogo','-NoProfile','-NoExit','-File',path.join(ROOT,'Update.ps1')],{cwd:ROOT,detached:true,windowsHide:false,stdio:'ignore'});p.unref();return json(res,200,{ok:true})}
  if(u.pathname==='/shelf/shutdown'&&req.method==='POST'){shuttingDown=true;try{if(['opening','waiting','checking'].includes(auth.snapshot().phase))throw Error('ログイン操作を終了してください');if(await ensureCore()){const j=await fetch('http://127.0.0.1:'+API+'/api/jobs',{signal:AbortSignal.timeout(5000)});if(!j.ok)throw Error('保存状況を確認できません');const v=await j.json();if(!Array.isArray(v.jobs)||v.jobs.some(x=>['queued','running'].includes(x.status)))throw Error('保存処理が完了してから更新してください')}json(res,200,{ok:true});setTimeout(()=>process.exit(0),300);return}catch(e){shuttingDown=false;throw e}}
+ if(u.pathname==='/shelf/bookshelf'&&req.method==='GET')return json(res,200,await readShelf());
+ if(u.pathname==='/shelf/bookshelf'&&req.method==='POST'){const result=await writeShelf(await body(req,4_000_000));return json(res,result.conflict?409:200,result)}
  if(u.pathname==='/shelf/status')return json(res,200,{app:'zenbukko-shelf-win',version:version(),...ready(),auth:auth.snapshot(),connected:await ensureCore()});
  if(u.pathname==='/shelf/login'&&req.method==='POST'){void auth.start();return json(res,200,{ok:true})}
  if(u.pathname==='/shelf/login/verify'&&req.method==='POST'){void auth.verify();return json(res,200,{ok:true})}
@@ -61,8 +70,9 @@ async function handler(req,res){try{
  if(req.method!=='GET')return json(res,404,{error:'Not found'});
  const map={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css'],'/icon.svg':['icon.svg','image/svg+xml']};if(!map[u.pathname])return json(res,404,{error:'Not found'});const [name,mime]=map[u.pathname];res.writeHead(200,{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-store'});res.end(await fsp.readFile(path.join(UI,name)))
  }catch(e){json(res,400,{error:String(e.message||e)})}}
+function coreListening(){return new Promise(resolve=>{const socket=require('node:net').connect(API,HOST);let done=false;const finish=v=>{if(done)return;done=true;socket.destroy();resolve(v)};socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false));socket.setTimeout(1200,()=>finish(true))})}
 async function main(){await fsp.mkdir(OUT,{recursive:true});if(process.argv.includes('--launch')){try{let r=await fetch(ORIGIN+'/shelf/status',{signal:AbortSignal.timeout(800)});if(r.ok&&(await r.json()).app==='zenbukko-shelf-win'){openBrowser(ORIGIN);return}}catch{}}
- const server=http.createServer(handler);server.on('error',e=>{console.error(e.message);process.exit(1)});server.listen(PORT,HOST,async()=>{if(!(await ensureCore()))startCore();if(process.argv.includes('--launch'))openBrowser(ORIGIN)});process.on('exit',()=>{core?.kill();web?.kill()});
+ const server=http.createServer(handler);server.on('error',e=>{console.error(e.message);process.exit(1)});server.listen(PORT,HOST,async()=>{if(!(await ensureCore())&&(process.env.SHELF_CLIENT_ONLY!=='1'||!(await coreListening())))startCore();if(process.argv.includes('--launch'))openBrowser(ORIGIN)});process.on('exit',()=>{core?.kill();web?.kill()});
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exit(1)});
-module.exports={int,inside,safeFile,makeStudyZip,zipStored,saveStudyZip,handler};
+module.exports={int,inside,safeFile,makeStudyZip,zipStored,saveStudyZip,handler,cleanCatalog,readShelf,writeShelf};

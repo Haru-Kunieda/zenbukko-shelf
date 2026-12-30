@@ -1,4 +1,4 @@
-Zenbukko Shelf Windows 0.2.5 — beta
+Zenbukko Shelf Windows 0.2.6 — beta
 ===================================
 
 ZEN大学の非公式の個人復習ツールです。元のZenbukko本体と日本語の本棚を使えます。
@@ -61,3 +61,5 @@ Node.js: https://nodejs.org/    uv: https://github.com/astral-sh/uv
 0.2.4: ラベンダーのウィンドウ枠、紙の本棚、レトロなダイアログに刷新。小さな画面は科目サイドバーを開閉できます。
 
 0.2.5: 保存済みの授業からAI学習用ZIPをDownloadsに保存できます。履修科目一覧からの追加時に科目名を自動入力します。
+
+0.2.6: 本棚と保存設定を data/bookshelf.json に共通保存。別ブラウザでも同じ科目を表示します。以前の登録は元のブラウザで開くと移行します。利用規約確認は毎回必要です。

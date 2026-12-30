@@ -6,7 +6,7 @@ WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整�
 
 | OS | 提供状況 |
 | --- | --- |
-| Windows 10 / 11 (x64) | **[Windows版 v0.2.5 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.5.zip)**（ベータ） |
+| Windows 10 / 11 (x64) | **[Windows版 v0.2.6 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.6.zip)**（ベータ） |
 | macOS 14以降 / Apple Silicon | **[Mac版 v0.4.0 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Mac-v0.4.0.zip)**（ベータ） |
 
 **Macでセキュリティ警告が出る場合：** [Mac版のソース導入ガイド](macos/README-Mac.md#macのセキュリティで開けない場合重要) を使って、通常のセキュリティ設定のまま各自のMacでビルドできます。
@@ -37,7 +37,7 @@ WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整�
 3. 展開先に、例えば自分のドキュメント内の Zenbukko Shelf フォルダを選びます。書き込み権限のある場所を使い、ZIPを開いたまま実行しないようにしてください。
 
 ダウンロードしたZIPのSHA-256：
-`7FD1DDEC6090AF926647806A9C54B333005495447140B08AF36ADAE3B285606C`
+`ED344BE5CD5D5508D0493063F0E642B11C980A2C39D35A2272BF65129CB52112`
 
 ### 3. 初回セットアップ
 
@@ -86,7 +86,7 @@ CPU版のSetupを使う方法があります。CUDA対応は機種とドライ�
 本棚の登録だけが消えます。保存済みの教材は消えません。同じ科目URLから再登録できます。
 
 **データはどこにある？**
-アプリフォルダ内の `data`（ログイン状態、ブラウザプロファイル、処理結果、教材等）に保存されます。学期・色などの設定は専用ブラウザプロファイルのローカルストレージにあります。フォルダ全体を他人に渡さず、配布用ZIPのみ共有してください。
+アプリフォルダ内の `data`（ログイン状態、ブラウザプロファイル、処理結果、教材等）に保存されます。v0.2.6以降、科目・学期・色・ダウンロード設定はアプリの data/bookshelf.json に保存されます。ブラウザやウィンドウを閉じても共通の本棚を読み込みます。以前のブラウザに残る科目は初回に移行されます。利用規約の確認チェックは毎回必要です。data/bookshelf.json.bak は直前の本棚のバックアップです。フォルダ全体を他人に渡さず、配布用ZIPのみ共有してください。
 
 **アップデートしたい**
 v0.2.1以降は、アプリの設定にある「更新を確認」を押すだけで最新版を取得できます。アプリを開けないときは Update.cmd をダブルクリックしてください。保存処理中・ログイン操作中は更新できないため、完了してから実行してください。配布ファイルのSHA-256を照合し、旧版のアプリファイルをバックアップしてから更新します。教科の設定・教材・ログイン情報には触れません。バックエンドが変更される版は新しい移行手順が必要なため、自動更新を止めます。`data` や `backend` を削除しないでください。
