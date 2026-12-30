@@ -15,6 +15,23 @@ function inside(base,p){let rel=path.relative(base,p);return rel!==''&&!rel.star
 async function chapterDir(id,ordinal){const p=path.join(OUT,'course-'+int(id),String(int(ordinal)).padStart(2,'0'));try{const root=await fsp.realpath(OUT), actual=await fsp.realpath(p);if(!inside(root,actual)||path.resolve(p)!==actual)throw Error('Invalid directory');if(!(await fsp.stat(actual)).isDirectory())return null;return actual}catch(e){if(e.code==='ENOENT')return null;throw e}}
 async function list(dir,root=dir,a=[]){if(!dir)return a;for(const e of await fsp.readdir(dir,{withFileTypes:true})){if(a.length>=900)break;const p=path.join(dir,e.name);if(e.isSymbolicLink())continue;if(e.isDirectory()){const real=await fsp.realpath(p);if(inside(root,real)&&real===p)await list(p,root,a)}else if(e.isFile()&&/\.(md|txt|pdf|mp4|m4a|wav|srt|vtt|json)$/i.test(e.name)){a.push({name:path.relative(root,p),size:(await fsp.stat(p)).size})}}return a}
 async function safeFile(dir,name){if(!dir||typeof name!=='string'||name.length>500)throw Error('Invalid file');const p=path.resolve(dir,name),real=await fsp.realpath(p);if(!inside(dir,real)||real!==p||!(await fsp.stat(real)).isFile())throw Error('Invalid file');return real}
+
+// Stored ZIP entries use ASCII names to work with ChatGPT, Muse and normal extractors.
+const CRC=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let b=0;b<8;b++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
+function crc32(buf){let c=0xffffffff;for(const v of buf)c=CRC[(c^v)&255]^(c>>>8);return (c^0xffffffff)>>>0}
+function zipStored(entries){const chunks=[],central=[];let offset=0;
+ for(const [name,data] of entries){const n=Buffer.from(name,'ascii'),crc=crc32(data);const l=Buffer.alloc(30);l.writeUInt32LE(0x04034b50,0);l.writeUInt16LE(20,4);l.writeUInt32LE(crc,14);l.writeUInt32LE(data.length,18);l.writeUInt32LE(data.length,22);l.writeUInt16LE(n.length,26);chunks.push(l,n,data);
+ const c=Buffer.alloc(46);c.writeUInt32LE(0x02014b50,0);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt32LE(crc,16);c.writeUInt32LE(data.length,20);c.writeUInt32LE(data.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);central.push(c,n);offset+=l.length+n.length+data.length}
+ const count=central.length/2,center=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(count,8);end.writeUInt16LE(count,10);end.writeUInt32LE(center.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...chunks,center,end]);
+}
+function eligibleStudy(name,id){const n=path.basename(name).toLowerCase(),ext=path.extname(n);return ext==='.pdf'||(/\.(md|txt|srt|vtt)$/.test(ext)&&n.startsWith('chapter-'+id+'_')&&(n.includes('transcription')||n.includes('_ocr')))}
+async function makeStudyZip(dir,id,title){if(!dir)throw Error('保存済みの資料がありません');const entries=[],files=await list(dir);let total=0,count=0;let text='# '+String(title||'授業').slice(0,200)+'\n\n個人の復習用です。保存やAIへの提供が許可された教材のみ使用してください。\n\nAIへの依頼例：以下の文字起こし・OCRを根拠に、要点をまとめ、用語を説明し、理解度を確認する問題を作ってください。不明な内容は推測と区別してください。\n';
+ for(const f of files){if(!eligibleStudy(f.name,id))continue;const real=await safeFile(dir,f.name);const info=await fsp.stat(real);if(info.size>100_000_000||total+info.size>200_000_000||count>=300)throw Error('書き出すファイルが大きすぎます');const b=await fsp.readFile(real);total+=b.length;count++;const ext=path.extname(real).toLowerCase(),kind=ext==='.pdf'?'pdf':path.basename(real).toLowerCase().includes('_ocr')?'ocr':'transcript';const name='materials/'+kind+'-'+String(count).padStart(3,'0')+ext;entries.push([name,b]);text+='\n- '+name+' : '+path.basename(real);if(ext!=='.pdf'&&b.length<=7_000_000&&Buffer.byteLength(text)+b.length<=14_000_000)text+='\n\n## '+path.basename(real)+'\n\n'+b.toString('utf8')+'\n'}
+ if(!count)throw Error('書き出せる文字起こし・OCR・PDFがありません');entries.unshift(['study.md',Buffer.from(text,'utf8')]);return zipStored(entries);
+}
+
+async function saveStudyZip(zip,dir,title){await fsp.mkdir(dir,{recursive:true});const base=String(title||'Zenbukko Study').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/[. ]+$/,'').slice(0,100)||'Zenbukko Study';for(let i=0;i<1000;i++){const filename=base+(i?' ('+(i+1)+')':'')+'.zip',target=path.join(dir,filename);let fh;try{fh=await fsp.open(target,'wx')}catch(e){if(e.code==='EEXIST')continue;throw e}try{await fh.writeFile(zip);await fh.close();return filename}catch(e){await fh.close().catch(()=>{});await fsp.unlink(target).catch(()=>{});throw e}}throw Error('同名ファイルが多すぎます')}
+function downloadsDirectory(){return path.join(require('node:os').homedir(),'Downloads')}
 let core, web, shuttingDown=false;
 const version=()=>{try{return JSON.parse(fs.readFileSync(path.join(ROOT,'version.json'),'utf8')).version}catch{return '0.2.0'}}
 function startCore(){core=spawn(process.execPath,[path.join(BACK,'dist','index.js'),'api','--host',HOST,'--port',String(API)],{cwd:BACK,env,windowsHide:true,stdio:'ignore'});core.on('error',()=>{});core.on('exit',()=>{core=null})}
@@ -38,6 +55,7 @@ async function handler(req,res){try{
  if(u.pathname==='/shelf/chapters'&&req.method==='GET'){let id=int(u.searchParams.get('course'));let n=int(u.searchParams.get('count'));if(n>150)throw Error('Too many');const present=[];for(let i=1;i<=n;i++){let d=await chapterDir(id,i);if(d&&(await fsp.readdir(d)).length)present.push(i)}return json(res,200,{present})}
  if(u.pathname==='/shelf/files'){let d=await chapterDir(u.searchParams.get('course'),u.searchParams.get('ordinal'));return json(res,200,{files:await list(d)})}
  if(u.pathname==='/shelf/read'){let d=await chapterDir(u.searchParams.get('course'),u.searchParams.get('ordinal'));let f=await safeFile(d,u.searchParams.get('name'));if(!/\.(txt|md|srt|vtt|json)$/i.test(f)||(await fsp.stat(f)).size>2_000_000)throw Error('Preview unavailable');return json(res,200,{content:await fsp.readFile(f,'utf8')})}
+ if(u.pathname==='/shelf/export'&&req.method==='POST'){const x=await body(req),course=int(x.course),ordinal=int(x.ordinal),id=int(x.chapter);const dir=await chapterDir(course,ordinal);const zip=await makeStudyZip(dir,id,x.title);const filename=await saveStudyZip(zip,downloadsDirectory(),x.title);return json(res,200,{ok:true,filename})}
  if(u.pathname==='/shelf/open'&&req.method==='POST'){const x=await body(req);let d=await chapterDir(x.course,x.ordinal);if(!d)throw Error('資料がまだありません');const f=x.name?await safeFile(d,x.name):d;if(x.name&&!/\.(txt|md|pdf|mp4|m4a|wav|srt|vtt|json)$/i.test(f))throw Error('Unsupported file');let p=spawn('explorer.exe',[f],{windowsHide:false,detached:true,stdio:'ignore'});p.unref();return json(res,200,{ok:true})}
  if(u.pathname.startsWith('/api/'))return await proxy(req,res,u);
  if(req.method!=='GET')return json(res,404,{error:'Not found'});
@@ -47,4 +65,4 @@ async function main(){await fsp.mkdir(OUT,{recursive:true});if(process.argv.incl
  const server=http.createServer(handler);server.on('error',e=>{console.error(e.message);process.exit(1)});server.listen(PORT,HOST,async()=>{if(!(await ensureCore()))startCore();if(process.argv.includes('--launch'))openBrowser(ORIGIN)});process.on('exit',()=>{core?.kill();web?.kill()});
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exit(1)});
-module.exports={int,inside,safeFile,gym:null};
+module.exports={int,inside,safeFile,makeStudyZip,zipStored,saveStudyZip,handler};

@@ -6,7 +6,7 @@ WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整�
 
 | OS | 提供状況 |
 | --- | --- |
-| Windows 10 / 11 (x64) | **[Windows版 v0.2.4 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.4.zip)**（ベータ） |
+| Windows 10 / 11 (x64) | **[Windows版 v0.2.5 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.5.zip)**（ベータ） |
 | macOS 14以降 / Apple Silicon | **[Mac版 v0.4.0 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Mac-v0.4.0.zip)**（ベータ） |
 
 ![Windows版の教科一覧（架空の科目）](docs/windows-shelf.png)
@@ -35,7 +35,7 @@ WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整�
 3. 展開先に、例えば自分のドキュメント内の Zenbukko Shelf フォルダを選びます。書き込み権限のある場所を使い、ZIPを開いたまま実行しないようにしてください。
 
 ダウンロードしたZIPのSHA-256：
-`7827B3AEEED3C9E034DC00B904791C7F5F087F7637576016758A9D6CD4744DEB`
+`7FD1DDEC6090AF926647806A9C54B333005495447140B08AF36ADAE3B285606C`
 
 ### 3. 初回セットアップ
 
@@ -57,7 +57,7 @@ WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整�
 
 - 「科目を追加」で、ZEN Studyの科目詳細ページのURL（例：`https://www.nnn.ed.nico/courses/123456789`）を貼ります。
 - 表示名、学期、教科の色を設定して「科目を取得」を押します。
-- 「履修科目から選ぶ」も利用できます。一覧が取得できない場合、科目URLから追加してください。
+- 「履修科目から選ぶ」で科目を選択すると、科目URLと正式な科目名が自動入力されます。一覧が取得できない場合、科目URLから追加してください。
 - フォルダから教科を選ぶと授業回が並びます。「科目を編集」で名前・学期・色を変更できます。12色のパレットと任意の色を用意しました。指定色から調和する2色の淡いパステルを自動生成し、授業回の本棚に交互に反映します。
 
 ### 6. 許可された教材を復習する
@@ -114,8 +114,8 @@ SHA-256： `73beaa200cbc92ca68622ce2db52384b4f3a2391042a81b2e736bad6e2ff661c`
 
 詳しい手順と注意事項：[Mac版ガイド](macos/README-Mac.md)
 
-### AI学習用データの書き出し（Mac版）
-保存済みの授業回の「AI用に書き出す」を押すと、文字起こし・OCRテキスト・PDFをZIPにまとめられます。ZIP内の `study.md` はChatGPTやMuseの学習用ファイルとして利用できます。動画やログイン情報、確認テストのJSONは含まれません。AIへの送信は自分で行い、教材の利用条件を守ってください。
+### AI学習用データの書き出し（Windows・Mac版）
+保存済みの授業回の「AI用に書き出す」を押すと、文字起こし・OCRテキスト・PDFをZIPにまとめられます。WindowsではDownloadsに自動保存し、同名ファイルを上書きしません。Macでは保存場所を選べます。ZIP内の `study.md` はChatGPTやMuseの学習用ファイルとして利用できます。動画やログイン情報、確認テストのJSONは含まれません。AIへの送信は自分で行い、教材の利用条件を守ってください。
 
 ### Mac版をソースからビルドする場合
 Apple Silicon・macOS 14以降・Xcode Command Line Toolsが必要です。
