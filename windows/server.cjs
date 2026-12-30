@@ -39,6 +39,11 @@ async function readShelf(){try{const parsed=JSON.parse(await fsp.readFile(shelfF
 let shelfQueue=Promise.resolve();
 async function writeShelf(request){const task=shelfQueue.then(async()=>{const before=await readShelf();if(request.revision!==before.revision)return {conflict:true,...before};const state=cleanCatalog(request.state);const next={revision:before.revision+1,state};await fsp.mkdir(DATA,{recursive:true});const temp=shelfFile+'.'+require('node:crypto').randomUUID()+'.tmp';try{await fsp.writeFile(temp,JSON.stringify(next,null,2),'utf8');if(before.exists)await fsp.copyFile(shelfFile,shelfFile+'.bak');await fsp.rename(temp,shelfFile)}finally{await fsp.unlink(temp).catch(()=>{})}return {exists:true,...next}});shelfQueue=task.catch(()=>{});return task}
 
+
+function newer(latest,current){const pat=/^\d+\.\d+\.\d+$/;if(!pat.test(latest)||!pat.test(current))return false;const a=latest.split('.').map(Number),b=current.split('.').map(Number);for(let i=0;i<3;i++){if(a[i]!==b[i])return a[i]>b[i]}return false}
+let updateCache=null,updateCheckedAt=0;
+async function updateInfo(){if(updateCache&&Date.now()-updateCheckedAt<300000)return updateCache;const current=version();try{const response=await fetch('https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/refs/heads/main/downloads/latest-windows.json',{signal:AbortSignal.timeout(8000),redirect:'error',cache:'no-store'});if(!response.ok)throw Error('release info unavailable');const manifest=await response.json();if(!/^\d+\.\d+\.\d+$/.test(manifest.version)||!/^([a-f0-9]{64})$/i.test(manifest.sha256))throw Error('invalid manifest');updateCache={checked:true,available:newer(manifest.version,current),current,latest:manifest.version}}catch{updateCache={checked:false,available:false,current}}updateCheckedAt=Date.now();return updateCache}
+
 let core, web, shuttingDown=false;
 const version=()=>{try{return JSON.parse(fs.readFileSync(path.join(ROOT,process.env.SHELF_CLIENT_ONLY==='1'?'version-next.json':'version.json'),'utf8')).version}catch{return '0.2.0'}}
 function startCore(){core=spawn(process.execPath,[path.join(BACK,'dist','index.js'),'api','--host',HOST,'--port',String(API)],{cwd:BACK,env,windowsHide:true,stdio:'ignore'});core.on('error',()=>{});core.on('exit',()=>{core=null})}
@@ -53,10 +58,12 @@ async function handler(req,res){try{
  if(req.method!=='GET'&&(req.headers.origin!==ORIGIN||!String(req.headers['content-type']||'').startsWith('application/json')))return json(res,403,{error:'Invalid origin'});
  const u=new URL(req.url,ORIGIN);res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  if(shuttingDown&&req.method==='POST')return json(res,409,{error:'更新中です'});
- if(u.pathname==='/shelf/update'&&req.method==='POST'){const script=path.join(ROOT,'Update.cmd');if(!fs.existsSync(script))throw Error('Update.cmd is missing');const p=spawn('powershell.exe',['-NoLogo','-NoProfile','-NoExit','-File',path.join(ROOT,'Update.ps1')],{cwd:ROOT,detached:true,windowsHide:false,stdio:'ignore'});p.unref();return json(res,200,{ok:true})}
+ if(u.pathname==='/shelf/update'&&req.method==='POST'){const script=path.join(ROOT,'Update.cmd');if(!fs.existsSync(script))throw Error('Update.cmd is missing');const p=spawn('powershell.exe',['-NoLogo','-NoProfile','-File',path.join(ROOT,'Update.ps1')],{cwd:ROOT,detached:true,windowsHide:true,stdio:'ignore'});p.unref();return json(res,200,{ok:true})}
  if(u.pathname==='/shelf/shutdown'&&req.method==='POST'){shuttingDown=true;try{if(['opening','waiting','checking'].includes(auth.snapshot().phase))throw Error('ログイン操作を終了してください');if(await ensureCore()){const j=await fetch('http://127.0.0.1:'+API+'/api/jobs',{signal:AbortSignal.timeout(5000)});if(!j.ok)throw Error('保存状況を確認できません');const v=await j.json();if(!Array.isArray(v.jobs)||v.jobs.some(x=>['queued','running'].includes(x.status)))throw Error('保存処理が完了してから更新してください')}json(res,200,{ok:true});setTimeout(()=>process.exit(0),300);return}catch(e){shuttingDown=false;throw e}}
  if(u.pathname==='/shelf/bookshelf'&&req.method==='GET')return json(res,200,await readShelf());
  if(u.pathname==='/shelf/bookshelf'&&req.method==='POST'){const result=await writeShelf(await body(req,4_000_000));return json(res,result.conflict?409:200,result)}
+ if(u.pathname==='/shelf/update-status'&&req.method==='GET'){try{const v=JSON.parse(await fsp.readFile(path.join(DATA,'update-status.json'),'utf8'));return json(res,200,{phase:String(v.phase||''),message:String(v.message||'').slice(0,500),target:String(v.target||''),updated:v.updated})}catch{return json(res,200,{phase:'idle'})}}
+ if(u.pathname==='/shelf/update-info'&&req.method==='GET')return json(res,200,await updateInfo());
  if(u.pathname==='/shelf/status')return json(res,200,{app:'zenbukko-shelf-win',version:version(),...ready(),auth:auth.snapshot(),connected:await ensureCore()});
  if(u.pathname==='/shelf/login'&&req.method==='POST'){void auth.start();return json(res,200,{ok:true})}
  if(u.pathname==='/shelf/login/verify'&&req.method==='POST'){void auth.verify();return json(res,200,{ok:true})}
@@ -75,4 +82,4 @@ async function main(){await fsp.mkdir(OUT,{recursive:true});if(process.argv.incl
  const server=http.createServer(handler);server.on('error',e=>{console.error(e.message);process.exit(1)});server.listen(PORT,HOST,async()=>{if(!(await ensureCore())&&(process.env.SHELF_CLIENT_ONLY!=='1'||!(await coreListening())))startCore();if(process.argv.includes('--launch'))openBrowser(ORIGIN)});process.on('exit',()=>{core?.kill();web?.kill()});
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exit(1)});
-module.exports={int,inside,safeFile,makeStudyZip,zipStored,saveStudyZip,handler,cleanCatalog,readShelf,writeShelf};
+module.exports={int,inside,safeFile,makeStudyZip,zipStored,saveStudyZip,handler,cleanCatalog,readShelf,writeShelf,newer,updateInfo};
