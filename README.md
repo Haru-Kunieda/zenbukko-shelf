@@ -7,7 +7,7 @@ WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整�
 | OS | 提供状況 |
 | --- | --- |
 | Windows 10 / 11 (x64) | **[Windows版 v0.2.4 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.4.zip)**（ベータ） |
-| macOS 14以降 / Apple Silicon | [Mac版のビルドと設定](#macos版の設定) |
+| macOS 14以降 / Apple Silicon | **[Mac版 v0.4.0 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Mac-v0.4.0.zip)**（ベータ） |
 
 ![Windows版の教科一覧（架空の科目）](docs/windows-shelf.png)
 
@@ -98,21 +98,36 @@ v0.2.1以降は、アプリの設定にある「更新を確認」を押すだ�
 
 Windows版はまだベータです。別のPCでの初回セットアップ、すべてのGPU構成、実際の教材保存は未検証です。大学のサービス更新に伴い、動作しなくなる場合もあります。
 
-## macOS版の設定
+## macOS版：簡単セットアップ
 
-Apple Silicon搭載Mac、macOS 14以降、Xcode Command Line Toolsが必要です。
+Apple Silicon搭載Mac（M1以降）・macOS 14以降が対象です。インストーラーには事前ビルド済みのSwiftUIアプリが含まれ、HomebrewやXcodeの準備は不要です。
+
+1. 上のMac版ZIPをダウンロードして展開します。
+2. フォルダ内の **Setup.command** を開き、ターミナルに「セットアップ完了」と表示されるまで待ちます。初回は複数GBのダウンロードが必要です（目安として空き容量10GB以上）。
+3. ホーム内のアプリケーションフォルダ（~/Applications）から Zenbukko Shelf を開きます。
+4. アプリの設定から「ZEN Studyにログイン」を選び、公式画面でログインしてからターミナルに戻りReturnを押します。
+5. 科目を追加し、保存が許可された授業資料を復習に活用してください。
+
+Mac版は未公証のベータ版です。Macが起動を拒否する場合はセキュリティ機能を無効化せず、ソースをローカルビルドしてください。既存のZenbukko環境は維持されます。
+
+SHA-256： `73beaa200cbc92ca68622ce2db52384b4f3a2391042a81b2e736bad6e2ff661c`
+
+詳しい手順と注意事項：[Mac版ガイド](macos/README-Mac.md)
+
+### AI学習用データの書き出し（Mac版）
+保存済みの授業回の「AI用に書き出す」を押すと、文字起こし・OCRテキスト・PDFをZIPにまとめられます。ZIP内の `study.md` はChatGPTやMuseの学習用ファイルとして利用できます。動画やログイン情報、確認テストのJSONは含まれません。AIへの送信は自分で行い、教材の利用条件を守ってください。
+
+### Mac版をソースからビルドする場合
+Apple Silicon・macOS 14以降・Xcode Command Line Toolsが必要です。
 
 ```sh
 zsh build.sh
 ```
 
-コンパイル、セルフテスト、ローカル署名を実行し、`build/Zenbukko Shelf.app` を作成します。同名の出力がある場合は事前に別の場所に移してください。
+ビルドすると `build/Zenbukko Shelf.app` が作成されます。バックエンドの準備はMac版Setup.commandで行えます。
 
-- バックエンドは別途必要です。開発環境はZenbukkoのコミット d185455 にローカル変更を加えたもので、上流版だけでの動作は未検証です。
-- 起動スクリプトは `~/.local/share/zenbukko` にビルド済みのZenbukkoとNode.jsの実行環境がある前提です。内容を確認し、必要に応じてパスを調整して `~/Documents/Zenbukko/Zenbukkoを開く.command` に配置します。既存の設定は上書きしないでください。
-- ShelfはローカルAPI（127.0.0.1の8788番）と連携し、同ディレクトリ配下の `data/downloads` から資料を読みます。
-
-Mac版ではサイドバーの科目の右クリック、または科目名の横の「…」から科目名の変更、学期への移動、本棚からの削除を行えます。表示名や分類は履修・保存済みの教材に影響しません。
+### Mac版の検証状況
+Apple Siliconの開発Macで、隔離した新規環境へのセットアップ、合成音声の文字起こし、日本語PDFのOCR、架空の教材による学習用ZIP書き出しを確認しました。別機種・macOSの古いバージョン・実際の授業取得は未検証です。
 
 ## プライバシー・利用上の注意
 

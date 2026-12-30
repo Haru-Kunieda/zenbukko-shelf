@@ -1,3 +1,5 @@
+import UniformTypeIdentifiers
+
 import AppKit
 import SwiftUI
 
@@ -299,6 +301,27 @@ enum ReadingTab: String, CaseIterable {
     }
     func openAdd(){
         message="";addTerm = folderView=="all" ? "none" : folderView;adding=true
+    }
+    func exportStudy() {
+        guard let c=current,let ch=selected,let i=ordinal,let dir=checkedFolder(i),!isActive else {return}
+        let panel=NSSavePanel()
+        panel.title="AI学習用の資料を書き出す"
+        panel.allowedContentTypes=[.zip]
+        panel.nameFieldStringValue=(c.title+"-"+ch.display(i)+".zip").replacingOccurrences(of:"/",with:"-")
+        panel.directoryURL=FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first
+        panel.message="文字起こし・OCR・PDFをまとめます。AIへの送信は行いません。"
+        guard panel.runModal() == .OK,let destination=panel.url else {return}
+        let title=c.title+" "+ch.display(i)+" "+ch.heading
+        Task {
+            do { try await Task.detached { try StudyExport.make(from:dir,chapterID:ch.id,title:title,destination:destination) }.value
+                message="AI学習用ZIPを保存しました。"
+            } catch {message=error.localizedDescription}
+        }
+    }
+    func openLogin() {
+        let url=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Zenbukko/初回ログイン.command")
+        if FileManager.default.fileExists(atPath:url.path){ NSWorkspace.shared.open(url) }
+        else { message="先にMac版のセットアップを実行してください。" }
     }
     func ensureService() async -> Bool {
         if (try? await LocalAPI.data("/healthz")) != nil { connected = true; return true }
@@ -635,6 +658,7 @@ struct Main: View {
                         Text("LECTURES").font(.system(size:63,weight:.regular,design:.serif)).tracking(-3).accessibilityHidden(true)
                     }
                     Spacer()
+                    if shelf.courses.isEmpty { Button("ZEN Studyにログイン"){shelf.openLogin()} }
                     Button {shelf.openAdd()} label:{Label("科目を追加",systemImage:"plus").padding(.horizontal,18).padding(.vertical,11)}
                         .buttonStyle(.plain).foregroundStyle(.white).background(ink,in:Capsule())
                 }
@@ -730,6 +754,7 @@ struct Main: View {
                 Button {withAnimation(rhythm){shelf.chapterID = nil; shelf.refreshFiles()}} label:{Label("本棚",systemImage:"chevron.left")}.buttonStyle(.plain).keyboardShortcut(.escape,modifiers:[])
                 Spacer()
                 if let i=shelf.ordinal,let dir=shelf.checkedFolder(i) {
+                    Button {shelf.exportStudy()} label:{Label("AI用に書き出す",systemImage:"square.and.arrow.up")}.disabled(shelf.isActive)
                     Button {NSWorkspace.shared.activateFileViewerSelecting([dir])} label:{Label("Finderで開く",systemImage:"folder")}
                 }
             }
@@ -893,6 +918,8 @@ struct Main: View {
     var settingsSheet:some View {
         VStack(alignment:.leading,spacing:12){
             Text("保存の設定").font(.title2.weight(.semibold))
+            Button("ZEN Studyにログイン"){shelf.openLogin()}
+            Divider()
             Toggle("文字起こし",isOn:$shelf.withTranscript)
             Toggle("PDFの文字認識",isOn:$shelf.withOCR)
             Toggle("動画も残す",isOn:$shelf.keepVideo)
@@ -902,6 +929,55 @@ struct Main: View {
         }.padding(24).frame(width:385)
     }
 }
+enum StudyExport {
+    static func eligible(_ url:URL, chapterID:Int) -> Bool {
+        let n=url.lastPathComponent.lowercased(), ext=url.pathExtension.lowercased()
+        if ext == "pdf" {return true}
+        return ["md","txt","srt","vtt"].contains(ext) && n.hasPrefix("chapter-\(chapterID)_") && (n.contains("transcription") || n.contains("_ocr"))
+    }
+    static func make(from source:URL, chapterID:Int, title:String, destination:URL) throws {
+        let fm=FileManager.default
+        let dir=source.standardizedFileURL.resolvingSymlinksInPath()
+        let stage=fm.temporaryDirectory.appendingPathComponent("shelf-export-"+UUID().uuidString,isDirectory:true)
+        try fm.createDirectory(at:stage,withIntermediateDirectories:true)
+        defer {try? fm.removeItem(at:stage)}
+        let dataDir=stage.appendingPathComponent("materials",isDirectory:true)
+        try fm.createDirectory(at:dataDir,withIntermediateDirectories:true)
+        let keys:[URLResourceKey]=[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]
+        let iter=fm.enumerator(at:dir,includingPropertiesForKeys:keys,options:[.skipsHiddenFiles,.skipsPackageDescendants])
+        var total=0, count=0
+        var text="# "+title+"\n\nこの資料は個人の復習用です。保存やAIへの提供が許可された教材のみ使用してください。\n\nAIへの依頼例：下の文字起こし・資料を根拠に、要点を整理し、用語の説明、理解度チェックの問題を作ってください。不明な内容は推測せず区別してください。\n"
+        while let f=iter?.nextObject() as? URL {
+            let v=try f.resourceValues(forKeys:Set(keys))
+            if v.isSymbolicLink==true {iter?.skipDescendants();continue}
+            guard v.isRegularFile==true, eligible(f,chapterID:chapterID) else {continue}
+            let real=f.standardizedFileURL.resolvingSymlinksInPath()
+            guard real.path.hasPrefix(dir.path+"/"),real.path==f.standardizedFileURL.path else {continue}
+            let sz=v.fileSize ?? 0
+            guard sz>=0,sz<=100_000_000,total+sz<=200_000_000,count<300 else {throw NSError(domain:"StudyExport",code:1,userInfo:[NSLocalizedDescriptionKey:"ファイルが大きすぎます。"])}
+            total+=sz;count+=1
+            let ext=real.pathExtension.lowercased()
+            let kind=ext=="pdf" ? "pdf":(real.lastPathComponent.contains("_ocr") ? "ocr":"transcript")
+            let to=dataDir.appendingPathComponent(String(format:"%@-%03d.%@",kind,count,ext))
+            text+="\n- "+to.lastPathComponent+" : "+real.lastPathComponent
+            try fm.createDirectory(at:to.deletingLastPathComponent(),withIntermediateDirectories:true)
+            try fm.copyItem(at:real,to:to)
+            if ["md","txt","srt","vtt"].contains(real.pathExtension.lowercased()),sz<=7_000_000,text.utf8.count+sz<=14_000_000,let t=try? String(contentsOf:real,encoding:.utf8) {
+                text+="\n\n## "+real.lastPathComponent+"\n\n"+t
+            }
+        }
+        guard count>0 else {throw NSError(domain:"StudyExport",code:2,userInfo:[NSLocalizedDescriptionKey:"書き出せる文字起こしやPDFがありません。"])}
+        try text.write(to:stage.appendingPathComponent("study.md"),atomically:true,encoding:.utf8)
+        let zip=stage.deletingLastPathComponent().appendingPathComponent("shelf-export-"+UUID().uuidString+".zip")
+        defer {try? fm.removeItem(at:zip)}
+        let p=Process();p.executableURL=URL(fileURLWithPath:"/usr/bin/zip");p.currentDirectoryURL=stage;p.arguments=["-q","-X","-r",zip.path,"study.md","materials"];p.standardError=FileHandle.nullDevice
+        try p.run();p.waitUntilExit()
+        guard p.terminationStatus==0 else {throw NSError(domain:"StudyExport",code:3,userInfo:[NSLocalizedDescriptionKey:"ZIPを作成できませんでした。"])}
+        if fm.fileExists(atPath:destination.path) { _ = try fm.replaceItemAt(destination,withItemAt:zip) }
+        else { try fm.moveItem(at:zip,to:destination) }
+    }
+}
+
 struct RenameCourseSheet: View {
     @ObservedObject var shelf: Shelf
     let course: Course
@@ -1033,4 +1109,15 @@ if CommandLine.arguments.contains("--self-test") {
     precondition(termTest.includes(123,in:"none"))
     print("labels, progress and ETA, term creation, moving and persistence: OK")
     try! MainActor.assumeIsolated { try testCourseEditing() }
+    let fm=FileManager.default, sample=fm.temporaryDirectory.appendingPathComponent("shelf-export-test-"+UUID().uuidString)
+    try! fm.createDirectory(at:sample,withIntermediateDirectories:true)
+    try! "テスト本文".write(to:sample.appendingPathComponent("chapter-1_transcription.md"),atomically:true,encoding:.utf8)
+    try! "秘密のテスト".write(to:sample.appendingPathComponent("session.json"),atomically:true,encoding:.utf8)
+    let zip=sample.appendingPathComponent("out.zip")
+    try! StudyExport.make(from:sample,chapterID:1,title:"架空の授業",destination:zip)
+    let proc=Process();let pipe=Pipe();proc.executableURL=URL(fileURLWithPath:"/usr/bin/unzip");proc.arguments=["-Z1",zip.path];proc.standardOutput=pipe;try! proc.run();proc.waitUntilExit()
+    let listing=String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? ""
+    precondition(listing.contains("study.md") && listing.contains("transcript-001.md") && !listing.contains("session.json"))
+    try! fm.removeItem(at:sample)
+    print("AI study export allowlist: OK")
 } else { ShelfApp.main() }
