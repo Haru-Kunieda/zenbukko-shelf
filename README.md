@@ -9,6 +9,8 @@ WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整�
 | Windows 10 / 11 (x64) | **[Windows版 v0.2.5 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.5.zip)**（ベータ） |
 | macOS 14以降 / Apple Silicon | **[Mac版 v0.4.0 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Mac-v0.4.0.zip)**（ベータ） |
 
+**Macでセキュリティ警告が出る場合：** [Mac版のソース導入ガイド](macos/README-Mac.md#macのセキュリティで開けない場合重要) を使って、通常のセキュリティ設定のまま各自のMacでビルドできます。
+
 ![Windows版の教科一覧（架空の科目）](docs/windows-shelf.png)
 
 ![Windows版のレトロモダン本棚（架空の科目）](docs/windows-bookshelf.png)
@@ -108,7 +110,7 @@ Apple Silicon搭載Mac（M1以降）・macOS 14以降が対象です。インス
 4. アプリの設定から「ZEN Studyにログイン」を選び、公式画面でログインしてからターミナルに戻りReturnを押します。
 5. 科目を追加し、保存が許可された授業資料を復習に活用してください。
 
-Mac版は未公証のベータ版です。Macが起動を拒否する場合はセキュリティ機能を無効化せず、ソースをローカルビルドしてください。既存のZenbukko環境は維持されます。
+Mac版は未公証のベータ版です。Setup.commandを開けない場合は下の「Macのセキュリティで開けない場合」を参照してください。既存のZenbukko環境は維持されます。
 
 SHA-256： `73beaa200cbc92ca68622ce2db52384b4f3a2391042a81b2e736bad6e2ff661c`
 
@@ -125,6 +127,37 @@ zsh build.sh
 ```
 
 ビルドすると `build/Zenbukko Shelf.app` が作成されます。バックエンドの準備はMac版Setup.commandで行えます。
+
+### Macのセキュリティで開けない場合（重要）
+
+この配布版はAppleのDeveloper IDで署名・公証された製品ではないため、Safariなどで取得したZIPから展開した Setup.command やアプリを、macOSのGatekeeperが確認できない場合があります。ZIPが破損しているとは限りません。セキュリティ機能を無効化するコマンドは使いません。
+
+#### 推奨：ソースからこのMacでビルドして導入（無料）
+
+AppleのCommand Line Toolsが必要です。初回のみ、未導入の場合はターミナルで `xcode-select --install` を実行し、Appleの案内に従ってインストールしてください。完全なXcodeアプリやHomebrew、Apple Developer Programへの加入は不要です。
+
+1. ターミナルを開きます。
+2. 以下で公開ソースを取得します（同名のフォルダがある場合は別フォルダ名を使ってください）。
+
+```sh
+git clone https://github.com/Haru-Kunieda/zenbukko-shelf.git ~/Documents/zenbukko-shelf-source
+cd ~/Documents/zenbukko-shelf-source
+```
+
+3. [Install-from-source.sh](macos/Install-from-source.sh) と [Setup.command](macos/Setup.command) の内容を確認し、問題なければ次を実行します。
+
+```sh
+zsh macos/Install-from-source.sh
+```
+
+SwiftUIアプリとWhisperを利用するMac上でビルドし、Node.jsやOCRなども準備します。最初のビルドには時間がかかります。すでにZenbukko Shelfを利用中の場合はアプリを閉じてから実行してください。教材やセッションは保持されます。
+
+#### 配布ZIPについて
+
+配布ファイルを使いたい場合は、READMEに掲載しているSHA-256と一致するか確認し、Appleの[Macでアプリを安全に開く](https://support.apple.com/ja-jp/102445)の説明を読んでください。「悪意のあるソフトウェアを検出」「破損」などの警告の場合は実行を中止してください。Gatekeeperを一括で無効にしたり、隔離属性を削除する必要はありません。
+
+警告なしの一般配布にはDeveloper IDによる署名とAppleの公証が必要です。現在の配布版にはその資格情報がないため、公証済みとは表示しません。
+
 
 ### Mac版の検証状況
 Apple Siliconの開発Macで、隔離した新規環境へのセットアップ、合成音声の文字起こし、日本語PDFのOCR、架空の教材による学習用ZIP書き出しを確認しました。別機種・macOSの古いバージョン・実際の授業取得は未検証です。
