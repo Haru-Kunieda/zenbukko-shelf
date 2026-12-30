@@ -125,3 +125,16 @@ Mac版ではサイドバーの科目の右クリック、または科目名の�
 - 既存OSSを活用した個人制作です。企画、画面仕様、改善指示を担当し、実装の大部分に生成AIを使用しました。
 
 不具合や改善案は [Issues](https://github.com/Haru-Kunieda/zenbukko-shelf/issues) からどうぞ。
+
+### Windows版を更新して配布する開発者向け手順
+
+1. `windows/` のアプリを修正し、ログイン、科目操作、データ保持、アップデートをテストします。
+2. Node.jsが入ったWindows環境で、リポジトリのルートから次を実行します（バージョン番号は例）。
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\Prepare-Windows-Release.ps1 -Version 0.2.3
+```
+
+3. スクリプトが新しいZIP、バージョン番号、SHA-256付きの更新マニフェスト、READMEを生成します。差分を確認し、配布ZIPの実ファイルをテストしてください。
+4. 修正したアプリソース、`downloads/latest-windows.json`、新しいZIP、READMEを同じコミットで main にpushします。次回利用者が「更新を確認」を押すと新しいバージョンを取得します。GitHubのraw配信には反映まで時間がかかる場合があります。
+5. バックエンドの変更は自動更新が適用されないため、互換性とデータ移行を別途検証してください。公開前にログイン情報、教材、実行ログ、ローカルプロファイルが含まれていないことを確認します。
