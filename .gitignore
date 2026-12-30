@@ -4,3 +4,16 @@ build/
 .DS_Store
 *.app/
 Outputs/
+# Windows local runtime and personal data
+/windows/data/
+/windows/backend/
+/windows/tools/
+/windows/node_modules/
+/windows/verification/
+*.log
+.env
+.env.*
+session.json
+!/downloads/latest-windows.json
+!/windows/version.json
+/windows/update-cache/
