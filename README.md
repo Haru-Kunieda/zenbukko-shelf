@@ -6,7 +6,7 @@ ZEN大学の授業を、学期・科目・授業回ごとに整理して復習�
 
 | OS | 提供状況 |
 | --- | --- |
-| Windows 10 / 11 (x64) | **[Windows版 v0.2.1 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.1.zip)**（ベータ） |
+| Windows 10 / 11 (x64) | **[Windows版 v0.2.2 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.2.zip)**（ベータ） |
 | macOS 14以降 / Apple Silicon | [Mac版のビルドと設定](#macos版の設定) |
 
 ![Windows版の本棚（架空の科目による画面例）](docs/windows-shelf.png)
@@ -29,7 +29,7 @@ ZEN大学の授業を、学期・科目・授業回ごとに整理して復習�
 3. 展開先に、例えば自分のドキュメント内の Zenbukko Shelf フォルダを選びます。書き込み権限のある場所を使い、ZIPを開いたまま実行しないようにしてください。
 
 ダウンロードしたZIPのSHA-256：
-`C9A67160CB799BDF0714F8D9F2D9CA43E1C44CAAAC701E06C07CD2F21A130E02`
+`305DD0B484A6DF70986E6C98A2BE9898A96C135C01EB14798A10C6AD1711CB5C`
 
 ### 3. 初回セットアップ
 

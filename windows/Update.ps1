@@ -4,7 +4,9 @@ $ProgressPreference='SilentlyContinue'
 $Root=[IO.Path]::GetFullPath($Root)
 $Base='https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads'
 $Origin='http://127.0.0.1:18787'
-$manifest=Invoke-RestMethod -Uri "$Base/latest-windows.json" -TimeoutSec 30
+$manifestText=& curl.exe -fsSL --connect-timeout 8 --max-time 30 "$Base/latest-windows.json"
+if($LASTEXITCODE -ne 0){throw 'Could not retrieve GitHub update information.'}
+$manifest=($manifestText -join "`n") | ConvertFrom-Json
 if($manifest.version -notmatch '^\d+\.\d+\.\d+$' -or $manifest.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $manifest.backendSha256 -notmatch '^[a-fA-F0-9]{64}$'){throw 'Invalid release manifest.'}
 $current=Get-Content -Raw -LiteralPath (Join-Path $Root 'version.json') | ConvertFrom-Json
 if([version]$manifest.version -le [version]$current.version){Write-Host "Already up to date: $($current.version)"; Start-Sleep 3; exit 0}
@@ -15,7 +17,8 @@ New-Item -ItemType Directory -Path $cache -Force|Out-Null
 $zip=Join-Path $cache 'release.zip'
 $filename='Zenbukko-Shelf-Windows-v'+$manifest.version+'.zip'
 Write-Host "Downloading version $($manifest.version)..."
-Invoke-WebRequest -UseBasicParsing -Uri "$Base/$filename" -OutFile $zip -TimeoutSec 120
+& curl.exe -fsSL --connect-timeout 8 --max-time 120 "$Base/$filename" -o $zip
+if($LASTEXITCODE -ne 0){throw 'Could not download GitHub release.'}
 if((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $manifest.sha256){throw 'Release checksum mismatch. No files were changed.'}
 $files=@('ui\app.js','ui\icon.svg','ui\index.html','ui\style.css','auth.cjs','icon.ico','Launch.vbs','Login.cmd','Login.vbs','README-Windows.txt','server.cjs','Setup-CUDA.cmd','Setup.cmd','Setup.ps1','ocr-constraints.txt','Update.cmd','Update.ps1','version.json')
 Add-Type -AssemblyName System.IO.Compression.FileSystem

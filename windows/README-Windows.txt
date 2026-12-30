@@ -1,4 +1,4 @@
-Zenbukko Shelf Windows 0.2.0 — beta
+Zenbukko Shelf Windows 0.2.2 — beta
 ===================================
 
 ZEN大学の非公式の個人復習ツールです。元のZenbukko本体と日本語の本棚を使えます。
@@ -53,3 +53,5 @@ Node.js: https://nodejs.org/    uv: https://github.com/astral-sh/uv
 設定の「更新を確認」または Update.cmd で GitHub から更新できます。
 保存処理やログイン操作が完了してから実行してください。教材・ログイン情報は変更しません。
 バックエンドが変更される更新は自動適用せず、移行手順を案内します。
+
+0.2.2: GitHubの更新ファイル取得方法を改善。
