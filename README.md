@@ -1,17 +1,21 @@
 # Zenbukko Shelf
 
-ZEN大学の授業を、学期・科目・授業回ごとに整理して復習するための非公式デスクトップアプリです。[Zenbukko](https://github.com/lkjsxc/zenbukko) をバックエンドとして利用します。大学の公式サービスではありません。
+WindowsとMacで、ZEN大学の授業を学期・科目・授業回ごとに整理して復習できる非公式デスクトップアプリです。文字起こし・PDFのOCR・保存済み教材の閲覧に対応します。[Zenbukko](https://github.com/lkjsxc/zenbukko) をバックエンドとして利用します。大学の公式サービスではありません。
 
 ## ダウンロード
 
 | OS | 提供状況 |
 | --- | --- |
-| Windows 10 / 11 (x64) | **[Windows版 v0.2.3 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.3.zip)**（ベータ） |
+| Windows 10 / 11 (x64) | **[Windows版 v0.2.4 をダウンロード](https://raw.githubusercontent.com/Haru-Kunieda/zenbukko-shelf/main/downloads/Zenbukko-Shelf-Windows-v0.2.4.zip)**（ベータ） |
 | macOS 14以降 / Apple Silicon | [Mac版のビルドと設定](#macos版の設定) |
 
 ![Windows版の教科一覧（架空の科目）](docs/windows-shelf.png)
 
-![Windows版の2色パステル本棚（架空の科目）](docs/windows-bookshelf.png)
+![Windows版のレトロモダン本棚（架空の科目）](docs/windows-bookshelf.png)
+
+狭いウィンドウでも読みやすいよう、本棚は自動で列数を調整し、科目一覧は開閉可能です。
+
+<img src="docs/windows-narrow.png" width="320" alt="狭いウィンドウの表示例（架空の科目）">
 
 ## Windows版：はじめて使う方へ
 
@@ -31,7 +35,7 @@ ZEN大学の授業を、学期・科目・授業回ごとに整理して復習�
 3. 展開先に、例えば自分のドキュメント内の Zenbukko Shelf フォルダを選びます。書き込み権限のある場所を使い、ZIPを開いたまま実行しないようにしてください。
 
 ダウンロードしたZIPのSHA-256：
-`0949E08B248889022A225AFD7175FFE262201BB5063D03CE5F6D722F35AC8F87`
+`7827B3AEEED3C9E034DC00B904791C7F5F087F7637576016758A9D6CD4744DEB`
 
 ### 3. 初回セットアップ
 
